@@ -150,23 +150,23 @@ func (p *PipelineOrchestrator) RunAuditPipeline(ctx context.Context, runID, site
 
 func (p *PipelineOrchestrator) discoverURLs(ctx context.Context, baseURL string) ([]string, error) {
 	p.logger.Info("fetching sitemaps", zap.String("base_url", baseURL))
-	
+
 	// Create a timeout context for sitemap fetching
 	timeoutCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	
+
 	// Run sitemap fetch in a goroutine with timeout
 	type result struct {
 		urls []string
 		err  error
 	}
 	resultChan := make(chan result, 1)
-	
+
 	go func() {
 		urls, err := crawler.FetchSitemaps(baseURL)
 		resultChan <- result{urls: urls, err: err}
 	}()
-	
+
 	select {
 	case <-timeoutCtx.Done():
 		p.logger.Warn("sitemap fetch timed out, using base URL")
@@ -241,14 +241,38 @@ func (p *PipelineOrchestrator) analyze(ctx context.Context, runID, siteID, orgID
 }
 
 func (p *PipelineOrchestrator) generateReport(ctx context.Context, runID uuid.UUID, siteName string, findings []*audits.Finding, recs []*audits.Recommendation) error {
-	healthScores := reports.CalculateHealthScores(findings)
+	reportFindings := make([]*reports.Finding, len(findings))
+	for i, finding := range findings {
+		reportFindings[i] = &reports.Finding{
+			ID:            finding.ID,
+			Title:         finding.Title,
+			Description:   finding.Description,
+			Category:      finding.Category,
+			Severity:      finding.Severity,
+			AffectedCount: finding.AffectedCount,
+			PriorityScore: finding.PriorityScore,
+		}
+	}
+
+	reportRecs := make([]*reports.Recommendation, len(recs))
+	for i, rec := range recs {
+		reportRecs[i] = &reports.Recommendation{
+			ID:            rec.ID,
+			Title:         rec.Title,
+			Rationale:     rec.Rationale,
+			Steps:         rec.Steps,
+			PriorityScore: rec.PriorityScore,
+		}
+	}
+
+	healthScores := reports.CalculateHealthScores(reportFindings)
 
 	reportData := &reports.ReportData{
 		RunID:           runID,
 		SiteName:        siteName,
 		CompletedAt:     "Now", // Would use actual timestamp
-		Findings:        findings,
-		Recommendations: recs,
+		Findings:        reportFindings,
+		Recommendations: reportRecs,
 		HealthScores:    healthScores,
 	}
 

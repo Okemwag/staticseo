@@ -43,6 +43,10 @@ func NewRobotsValidator(baseURL, userAgent string) (*RobotsValidator, error) {
 }
 
 func (r *RobotsValidator) fetch(robotsURL string) error {
+	if err := ValidateURL(robotsURL); err != nil {
+		return err
+	}
+
 	client := &http.Client{
 		Timeout: 10 * time.Second,
 	}

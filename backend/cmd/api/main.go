@@ -75,8 +75,13 @@ func main() {
 	)
 	authHandler := auth.NewHandler(authService, emailService, cfg.App.BaseURL, log)
 
+	billingRepo := billing.NewRepository(db)
+	billingService := billing.NewService(billingRepo, cfg, log)
+	billingHandler := billing.NewHandler(billingService, log)
+	billingWebhook := billing.NewWebhookHandler(billingService, cfg.Stripe.WebhookSecret, log)
+
 	sitesService := sites.NewService(db)
-	sitesHandler := sites.NewHandler(sitesService, log)
+	sitesHandler := sites.NewHandler(sitesService, billingService, log)
 
 	// Initialize job queue (moved up for audits handler)
 	jobQueue, err := jobs.NewQueue(cfg)
@@ -86,12 +91,7 @@ func main() {
 	defer jobQueue.Close()
 
 	auditsService := audits.NewService(db)
-	auditsHandler := audits.NewHandler(auditsService, jobQueue, log)
-
-	billingRepo := billing.NewRepository(db)
-	billingService := billing.NewService(billingRepo, cfg, log)
-	billingHandler := billing.NewHandler(billingService, log)
-	billingWebhook := billing.NewWebhookHandler(billingService, cfg.Stripe.WebhookSecret, log)
+	auditsHandler := audits.NewHandler(auditsService, sitesService, billingService, jobQueue, log)
 
 	// Initialize Echo
 	e := echo.New()
@@ -130,7 +130,7 @@ func main() {
 	})
 
 	// Register route handlers
-	auth.RegisterRoutes(e, authHandler)
+	auth.RegisterRoutes(e, authHandler, authService, log)
 	sites.RegisterRoutes(e, sitesHandler, authService, log)
 	audits.RegisterRoutes(e, auditsHandler, authService, log)
 	billing.RegisterRoutes(e, billingHandler, billingWebhook, authService, log)

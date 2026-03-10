@@ -63,7 +63,10 @@ func (s *Service) CreateCheckoutSession(ctx context.Context, orgID uuid.UUID, re
 			"org_id": orgID.String(),
 			"plan":   req.Plan,
 		},
+		SubscriptionData: &stripe.CheckoutSessionSubscriptionDataParams{},
 	}
+	params.SubscriptionData.AddMetadata("org_id", orgID.String())
+	params.SubscriptionData.AddMetadata("plan", req.Plan)
 
 	sess, err := session.New(params)
 	if err != nil {
@@ -135,6 +138,25 @@ func (s *Service) HandleSubscriptionUpdated(ctx context.Context, stripeSubID str
 // GetSubscription retrieves a subscription for an org
 func (s *Service) GetSubscription(ctx context.Context, orgID uuid.UUID) (*Subscription, error) {
 	return s.repo.GetSubscriptionByOrg(ctx, orgID)
+}
+
+func (s *Service) GetEffectivePlan(ctx context.Context, orgID uuid.UUID) (string, error) {
+	sub, err := s.repo.GetSubscriptionByOrg(ctx, orgID)
+	if err != nil {
+		return "", err
+	}
+	if sub == nil {
+		return "starter", nil
+	}
+
+	switch sub.Status {
+	case "active", "trialing", "past_due", "unpaid":
+		if sub.Plan != "" {
+			return sub.Plan, nil
+		}
+	}
+
+	return "starter", nil
 }
 
 // CreatePortalSession creates a billing portal session

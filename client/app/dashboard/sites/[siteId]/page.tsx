@@ -259,16 +259,10 @@ export default function SiteDetailPage() {
                                                             }
                                                         );
                                                         if (response.ok) {
-                                                            const html = await response.text();
-                                                            const newWindow = window.open('', '_blank');
-                                                            if (newWindow) {
-                                                                newWindow.document.write(html);
-                                                                newWindow.document.close();
-                                                                // Trigger print dialog after a short delay
-                                                                setTimeout(() => {
-                                                                    newWindow.print();
-                                                                }, 500);
-                                                            }
+                                                            const pdfBlob = await response.blob();
+                                                            const pdfURL = URL.createObjectURL(pdfBlob);
+                                                            window.open(pdfURL, '_blank', 'noopener,noreferrer');
+                                                            setTimeout(() => URL.revokeObjectURL(pdfURL), 60_000);
                                                         } else {
                                                             alert('Failed to load report. Please try again.');
                                                         }

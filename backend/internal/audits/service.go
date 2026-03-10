@@ -2,6 +2,7 @@ package audits
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -13,6 +14,11 @@ type Service struct {
 	repo *Repository
 }
 
+var (
+	ErrRunNotFound  = errors.New("run not found")
+	ErrSiteNotFound = errors.New("site not found")
+)
+
 func NewService(db *database.DB) *Service {
 	return &Service{
 		repo: NewRepository(db),
@@ -21,6 +27,14 @@ func NewService(db *database.DB) *Service {
 
 // CreateRun creates a new audit run
 func (s *Service) CreateRun(ctx context.Context, siteID, orgID uuid.UUID, runType, plan string) (*AuditRun, error) {
+	siteExists, err := s.repo.SiteBelongsToOrg(ctx, siteID, orgID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to verify site: %w", err)
+	}
+	if !siteExists {
+		return nil, ErrSiteNotFound
+	}
+
 	now := time.Now()
 	run := &AuditRun{
 		ID:           uuid.New(),
@@ -47,7 +61,7 @@ func (s *Service) GetRun(ctx context.Context, runID, orgID uuid.UUID) (*AuditRun
 		return nil, fmt.Errorf("failed to get run: %w", err)
 	}
 	if run == nil {
-		return nil, fmt.Errorf("run not found")
+		return nil, ErrRunNotFound
 	}
 	return run, nil
 }
@@ -98,7 +112,7 @@ func (s *Service) GetRecommendations(ctx context.Context, runID, orgID uuid.UUID
 	if err != nil {
 		return nil, err
 	}
-	
+
 	return s.repo.ListRecommendations(ctx, runID)
 }
 
@@ -127,13 +141,12 @@ func (s *Service) MarkRunCompleted(ctx context.Context, runID uuid.UUID) error {
 		return err
 	}
 
-	// Get total findings count
-	findings, err := s.repo.ListFindings(ctx, runID, uuid.Nil) // Pass Nil as we're just counting
+	findingsCount, err := s.repo.CountFindings(ctx, runID)
 	if err != nil {
 		return err
 	}
 
-	return s.repo.MarkRunCompleted(ctx, runID, len(findings), criticalCount)
+	return s.repo.MarkRunCompleted(ctx, runID, findingsCount, criticalCount)
 }
 
 func (s *Service) CreateEvent(ctx context.Context, runID uuid.UUID, stage, message string, metadata map[string]interface{}) error {

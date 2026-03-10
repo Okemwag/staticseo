@@ -70,6 +70,10 @@ func fetchSitemap(sitemapURL string, visited map[string]bool) ([]string, error) 
 	}
 	visited[sitemapURL] = true
 
+	if err := ValidateURL(sitemapURL); err != nil {
+		return nil, fmt.Errorf("unsafe sitemap URL %s: %w", sitemapURL, err)
+	}
+
 	client := &http.Client{
 		Timeout: 5 * time.Second, // Reduced to 5s for faster failure
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {

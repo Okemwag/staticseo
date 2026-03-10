@@ -207,6 +207,15 @@ func (r *Repository) ListFindings(ctx context.Context, runID, orgID uuid.UUID) (
 	return findings, rows.Err()
 }
 
+func (r *Repository) CountFindings(ctx context.Context, runID uuid.UUID) (int, error) {
+	var count int
+	err := r.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM findings WHERE run_id = $1`,
+		runID,
+	).Scan(&count)
+	return count, err
+}
+
 func (r *Repository) CountFindingsBySeverity(ctx context.Context, runID uuid.UUID, severity string) (int, error) {
 	var count int
 	err := r.db.QueryRowContext(ctx,
@@ -258,4 +267,13 @@ func (r *Repository) ListRecommendations(ctx context.Context, runID uuid.UUID) (
 		recommendations = append(recommendations, rec)
 	}
 	return recommendations, rows.Err()
+}
+
+func (r *Repository) SiteBelongsToOrg(ctx context.Context, siteID, orgID uuid.UUID) (bool, error) {
+	var exists bool
+	err := r.db.QueryRowContext(ctx,
+		`SELECT EXISTS (SELECT 1 FROM sites WHERE id = $1 AND org_id = $2 AND status != 'deleted')`,
+		siteID, orgID,
+	).Scan(&exists)
+	return exists, err
 }

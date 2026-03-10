@@ -47,10 +47,8 @@ type HTTPResponse struct {
 
 // Get performs a GET request with rate limiting and retries
 func (c *HTTPClient) Get(ctx context.Context, url string) (*HTTPResponse, error) {
-	// SSRF Protection: Validate URL before making request
-	// TODO: Re-enable in production with proper configuration
-	// For now, only block obvious localhost/private addresses
-	if err := ValidateURLBasic(url); err != nil {
+	// Validate the target after DNS resolution to block private or reserved networks.
+	if err := ValidateURL(url); err != nil {
 		return nil, fmt.Errorf("SSRF protection blocked request: %w", err)
 	}
 

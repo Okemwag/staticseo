@@ -2,17 +2,21 @@ package sites
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/rankpulse/backend/internal/crawler"
 	"github.com/rankpulse/backend/internal/infra/database"
 )
 
 type Service struct {
 	repo *Repository
 }
+
+var ErrSiteLimitReached = errors.New("site limit reached for current plan")
 
 func NewService(db *database.DB) *Service {
 	return &Service{
@@ -26,9 +30,21 @@ func (s *Service) CreateSite(ctx context.Context, orgID uuid.UUID, req *CreateSi
 	if err != nil {
 		return nil, fmt.Errorf("invalid base URL: %w", err)
 	}
+	if err := crawler.ValidateURL(baseURL); err != nil {
+		return nil, fmt.Errorf("invalid base URL: %w", err)
+	}
 
 	// Determine crawl limit based on plan
 	crawlLimit := getCrawlLimitForPlan(plan)
+	siteLimit := getSiteLimitForPlan(plan)
+
+	count, err := s.repo.CountByOrg(ctx, orgID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to count sites: %w", err)
+	}
+	if count >= siteLimit {
+		return nil, ErrSiteLimitReached
+	}
 
 	now := time.Now()
 	site := &Site{
@@ -200,5 +216,18 @@ func getScheduleForPlan(plan string) string {
 		return "monthly"
 	default:
 		return "monthly"
+	}
+}
+
+func getSiteLimitForPlan(plan string) int {
+	switch plan {
+	case "growth":
+		return 5
+	case "pro":
+		return 20
+	case "one_time", "starter":
+		return 1
+	default:
+		return 1
 	}
 }

@@ -2,6 +2,7 @@ package reports
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 
 	"github.com/chromedp/cdproto/page"
@@ -24,7 +25,7 @@ func NewPDFGenerator(logger *zap.Logger) *PDFGenerator {
 // GeneratePDF converts HTML to PDF using headless Chrome
 func (p *PDFGenerator) GeneratePDF(ctx context.Context, htmlContent []byte) ([]byte, error) {
 	// Create temp HTML file URL
-	htmlURL := fmt.Sprintf("data:text/html;base64,%s", htmlContent)
+	htmlURL := fmt.Sprintf("data:text/html;base64,%s", base64.StdEncoding.EncodeToString(htmlContent))
 
 	// Create Chrome context
 	allocCtx, cancel := chromedp.NewContext(ctx)

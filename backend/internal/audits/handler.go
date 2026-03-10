@@ -1,6 +1,8 @@
 package audits
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"strconv"
 	"time"
@@ -11,24 +13,35 @@ import (
 	"github.com/rankpulse/backend/internal/auth"
 	"github.com/rankpulse/backend/internal/jobs"
 	"github.com/rankpulse/backend/internal/reports"
+	"github.com/rankpulse/backend/internal/sites"
 	"go.uber.org/zap"
 )
 
 type Handler struct {
-	service       *Service
-	queue         *jobs.Queue
-	logger        *zap.Logger
-	validate      *validator.Validate
-	reportGen     *reports.Generator
+	service      *Service
+	plans        PlanProvider
+	sitesService *sites.Service
+	queue        *jobs.Queue
+	logger       *zap.Logger
+	validate     *validator.Validate
+	reportGen    *reports.Generator
+	pdfGen       *reports.PDFGenerator
 }
 
-func NewHandler(service *Service, queue *jobs.Queue, logger *zap.Logger) *Handler {
+type PlanProvider interface {
+	GetEffectivePlan(ctx context.Context, orgID uuid.UUID) (string, error)
+}
+
+func NewHandler(service *Service, sitesService *sites.Service, plans PlanProvider, queue *jobs.Queue, logger *zap.Logger) *Handler {
 	return &Handler{
-		service:       service,
-		queue:         queue,
-		logger:        logger,
-		validate:      validator.New(),
-		reportGen:     reports.NewGenerator(logger),
+		service:      service,
+		plans:        plans,
+		sitesService: sitesService,
+		queue:        queue,
+		logger:       logger,
+		validate:     validator.New(),
+		reportGen:    reports.NewGenerator(logger),
+		pdfGen:       reports.NewPDFGenerator(logger),
 	}
 }
 
@@ -48,12 +61,18 @@ func (h *Handler) CreateRun(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
 
-	// TODO: Get plan from org subscription
-	plan := "starter"
+	plan, err := h.plans.GetEffectivePlan(c.Request().Context(), claims.OrgID)
+	if err != nil {
+		h.logger.Error("failed to resolve plan", zap.Error(err), zap.String("org_id", claims.OrgID.String()))
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to resolve plan")
+	}
 
 	run, err := h.service.CreateRun(c.Request().Context(), siteID, claims.OrgID, req.RunType, plan)
 	if err != nil {
 		h.logger.Error("failed to create run", zap.Error(err))
+		if errors.Is(err, ErrSiteNotFound) {
+			return echo.NewHTTPError(http.StatusNotFound, "site not found")
+		}
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to create audit run")
 	}
 
@@ -103,6 +122,9 @@ func (h *Handler) GetRun(c echo.Context) error {
 	run, err := h.service.GetRun(c.Request().Context(), runID, claims.OrgID)
 	if err != nil {
 		h.logger.Error("failed to get run", zap.Error(err))
+		if errors.Is(err, ErrRunNotFound) {
+			return echo.NewHTTPError(http.StatusNotFound, "run not found")
+		}
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to get audit run")
 	}
 
@@ -158,28 +180,35 @@ func (h *Handler) GetRunReport(c echo.Context) error {
 	run, err := h.service.GetRun(c.Request().Context(), runID, claims.OrgID)
 	if err != nil {
 		h.logger.Error("failed to get run", zap.Error(err))
-		return echo.NewHTTPError(http.StatusNotFound, "run not found")
+		if errors.Is(err, ErrRunNotFound) {
+			return echo.NewHTTPError(http.StatusNotFound, "run not found")
+		}
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to get run")
 	}
-	
+
 	// Get findings and recommendations
 	findings, err := h.service.GetRunFindings(c.Request().Context(), runID, claims.OrgID)
 	if err != nil {
 		h.logger.Error("failed to get findings", zap.Error(err))
 		findings = []*Finding{} // Continue with empty findings
 	}
-	
-	// Get site info (we'll need to inject sites service)
-	// For now, use a placeholder
+
 	siteName := "Site"
-	
+	site, err := h.sitesService.GetSite(c.Request().Context(), run.SiteID, claims.OrgID)
+	if err != nil {
+		h.logger.Warn("failed to get site for report", zap.Error(err), zap.String("site_id", run.SiteID.String()))
+	} else if site != nil && site.Name != "" {
+		siteName = site.Name
+	}
+
 	// Check if PDF is requested
 	format := c.QueryParam("format")
-	
+
 	if format == "pdf" {
 		// Generate PDF report
 		return h.generatePDFReport(c, run, siteName, findings)
 	}
-	
+
 	// Return HTML report by default
 	return h.generateHTMLReport(c, run, siteName, findings)
 }
@@ -191,7 +220,7 @@ func (h *Handler) generateHTMLReport(c echo.Context, run *AuditRun, siteName str
 		h.logger.Warn("failed to get recommendations", zap.Error(err))
 		recommendations = []*Recommendation{}
 	}
-	
+
 	// Convert findings to report format
 	reportFindings := make([]*reports.Finding, len(findings))
 	for i, f := range findings {
@@ -205,7 +234,7 @@ func (h *Handler) generateHTMLReport(c echo.Context, run *AuditRun, siteName str
 			PriorityScore: f.PriorityScore,
 		}
 	}
-	
+
 	// Convert recommendations to report format
 	reportRecs := make([]*reports.Recommendation, len(recommendations))
 	for i, r := range recommendations {
@@ -217,13 +246,13 @@ func (h *Handler) generateHTMLReport(c echo.Context, run *AuditRun, siteName str
 			PriorityScore: r.PriorityScore,
 		}
 	}
-	
+
 	// Calculate health scores
 	healthScores := reports.CalculateHealthScores(reportFindings)
-	
+
 	// Calculate overall score
 	overallScore := (healthScores.Crawlability + healthScores.Performance + healthScores.StructuredData) / 3
-	
+
 	// Count critical issues
 	criticalCount := 0
 	for _, f := range findings {
@@ -231,7 +260,7 @@ func (h *Handler) generateHTMLReport(c echo.Context, run *AuditRun, siteName str
 			criticalCount++
 		}
 	}
-	
+
 	// Prepare report data
 	reportData := &reports.ReportData{
 		RunID:           run.ID,
@@ -246,14 +275,14 @@ func (h *Handler) generateHTMLReport(c echo.Context, run *AuditRun, siteName str
 		TotalFindings:   len(findings),
 		OverallScore:    overallScore,
 	}
-	
+
 	// Generate HTML
 	htmlContent, err := h.reportGen.GenerateHTML(c.Request().Context(), reportData)
 	if err != nil {
 		h.logger.Error("failed to generate HTML report", zap.Error(err))
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to generate report")
 	}
-	
+
 	return c.HTMLBlob(http.StatusOK, htmlContent)
 }
 
@@ -264,7 +293,7 @@ func (h *Handler) generatePDFReport(c echo.Context, run *AuditRun, siteName stri
 		h.logger.Warn("failed to get recommendations", zap.Error(err))
 		recommendations = []*Recommendation{}
 	}
-	
+
 	// Convert findings to report format
 	reportFindings := make([]*reports.Finding, len(findings))
 	for i, f := range findings {
@@ -278,7 +307,7 @@ func (h *Handler) generatePDFReport(c echo.Context, run *AuditRun, siteName stri
 			PriorityScore: f.PriorityScore,
 		}
 	}
-	
+
 	// Convert recommendations to report format
 	reportRecs := make([]*reports.Recommendation, len(recommendations))
 	for i, r := range recommendations {
@@ -290,13 +319,13 @@ func (h *Handler) generatePDFReport(c echo.Context, run *AuditRun, siteName stri
 			PriorityScore: r.PriorityScore,
 		}
 	}
-	
+
 	// Calculate health scores
 	healthScores := reports.CalculateHealthScores(reportFindings)
-	
+
 	// Calculate overall score
 	overallScore := (healthScores.Crawlability + healthScores.Performance + healthScores.StructuredData) / 3
-	
+
 	// Count critical issues
 	criticalCount := 0
 	for _, f := range findings {
@@ -304,7 +333,7 @@ func (h *Handler) generatePDFReport(c echo.Context, run *AuditRun, siteName stri
 			criticalCount++
 		}
 	}
-	
+
 	// Prepare report data
 	reportData := &reports.ReportData{
 		RunID:           run.ID,
@@ -319,18 +348,21 @@ func (h *Handler) generatePDFReport(c echo.Context, run *AuditRun, siteName stri
 		TotalFindings:   len(findings),
 		OverallScore:    overallScore,
 	}
-	
+
 	// Generate HTML
 	htmlContent, err := h.reportGen.GenerateHTML(c.Request().Context(), reportData)
 	if err != nil {
 		h.logger.Error("failed to generate HTML for PDF", zap.Error(err))
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to generate report")
 	}
-	
-	// Return HTML with download headers (browser will save as .pdf but it's HTML)
-	// User can print to PDF from browser
-	c.Response().Header().Set("Content-Type", "text/html; charset=utf-8")
-	c.Response().Header().Set("Content-Disposition", "inline; filename=seo-report.html")
-	
-	return c.HTMLBlob(http.StatusOK, htmlContent)
+
+	pdfContent, err := h.pdfGen.GeneratePDF(c.Request().Context(), htmlContent)
+	if err != nil {
+		h.logger.Error("failed to generate PDF", zap.Error(err))
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to generate PDF report")
+	}
+
+	c.Response().Header().Set("Content-Type", "application/pdf")
+	c.Response().Header().Set("Content-Disposition", "inline; filename=seo-report.pdf")
+	return c.Blob(http.StatusOK, "application/pdf", pdfContent)
 }

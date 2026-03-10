@@ -1,6 +1,8 @@
 package sites
 
 import (
+	"context"
+	"errors"
 	"net/http"
 
 	"github.com/go-playground/validator/v10"
@@ -12,13 +14,19 @@ import (
 
 type Handler struct {
 	service  *Service
+	plans    PlanProvider
 	logger   *zap.Logger
 	validate *validator.Validate
 }
 
-func NewHandler(service *Service, logger *zap.Logger) *Handler {
+type PlanProvider interface {
+	GetEffectivePlan(ctx context.Context, orgID uuid.UUID) (string, error)
+}
+
+func NewHandler(service *Service, plans PlanProvider, logger *zap.Logger) *Handler {
 	return &Handler{
 		service:  service,
+		plans:    plans,
 		logger:   logger,
 		validate: validator.New(),
 	}
@@ -36,12 +44,18 @@ func (h *Handler) Create(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
 
-	// TODO: Get plan from org/subscription
-	plan := "starter"
+	plan, err := h.plans.GetEffectivePlan(c.Request().Context(), claims.OrgID)
+	if err != nil {
+		h.logger.Error("failed to resolve plan", zap.Error(err), zap.String("org_id", claims.OrgID.String()))
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to resolve plan")
+	}
 
 	site, err := h.service.CreateSite(c.Request().Context(), claims.OrgID, &req, plan)
 	if err != nil {
 		h.logger.Error("failed to create site", zap.Error(err))
+		if errors.Is(err, ErrSiteLimitReached) {
+			return echo.NewHTTPError(http.StatusConflict, err.Error())
+		}
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to create site")
 	}
 
