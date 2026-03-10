@@ -1,0 +1,189 @@
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  /* Pulse Lab Theme */
+  --pl-base: #0B1220;
+  --pl-surface: #0F1A2E;
+  --pl-card: #121F36;
+  --pl-text: #EAF0FF;
+  --pl-muted: #9FB0D0;
+  --pl-accent: #2DE2E6;
+  --pl-amber: #FFB020;
+  --pl-danger: #FF4D6D;
+  --pl-success: #22C55E;
+  --pl-border: rgba(45, 226, 230, 0.15);
+
+  /* Map to theme system */
+  --background: var(--pl-base);
+  --foreground: var(--pl-text);
+  --card: var(--pl-card);
+  --card-foreground: var(--pl-text);
+  --popover: var(--pl-surface);
+  --popover-foreground: var(--pl-text);
+  --primary: var(--pl-accent);
+  --primary-foreground: var(--pl-base);
+  --secondary: var(--pl-surface);
+  --secondary-foreground: var(--pl-text);
+  --muted: var(--pl-surface);
+  --muted-foreground: var(--pl-muted);
+  --accent: var(--pl-amber);
+  --accent-foreground: var(--pl-base);
+  --destructive: var(--pl-danger);
+  --destructive-foreground: var(--pl-text);
+  --border: var(--pl-border);
+  --input: var(--pl-surface);
+  --ring: var(--pl-accent);
+  --radius: 14px;
+}
+
+.dark {
+  --background: var(--pl-base);
+  --foreground: var(--pl-text);
+  --card: var(--pl-card);
+  --card-foreground: var(--pl-text);
+  --popover: var(--pl-surface);
+  --popover-foreground: var(--pl-text);
+  --primary: var(--pl-accent);
+  --primary-foreground: var(--pl-base);
+  --secondary: var(--pl-surface);
+  --secondary-foreground: var(--pl-text);
+  --muted: var(--pl-surface);
+  --muted-foreground: var(--pl-muted);
+  --accent: var(--pl-amber);
+  --accent-foreground: var(--pl-base);
+  --destructive: var(--pl-danger);
+  --destructive-foreground: var(--pl-text);
+  --border: var(--pl-border);
+  --input: var(--pl-surface);
+  --ring: var(--pl-accent);
+}
+
+@theme inline {
+  --font-sans: 'Inter', system-ui, sans-serif;
+  --font-heading: 'Space Grotesk', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 6px);
+  --radius-md: calc(var(--radius) - 4px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+/* Micro-grid background */
+.micro-grid {
+  background-image:
+    linear-gradient(rgba(45, 226, 230, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(45, 226, 230, 0.03) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+/* Pulse line underline */
+.pulse-underline {
+  position: relative;
+  display: inline-block;
+}
+
+.pulse-underline::after {
+  content: '';
+  position: absolute;
+  bottom: -4px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #2DE2E6, transparent);
+  animation: pulse-glow 3s ease-in-out infinite;
+}
+
+@keyframes pulse-glow {
+
+  0%,
+  100% {
+    opacity: 0.4;
+  }
+
+  50% {
+    opacity: 1;
+  }
+}
+
+/* Impact badge glow on hover */
+.impact-badge {
+  transition: all 0.2s ease;
+}
+
+.impact-badge:hover {
+  box-shadow: 0 0 20px rgba(45, 226, 230, 0.3);
+}
+
+/* Typography utilities */
+.font-heading {
+  font-family: 'Space Grotesk', system-ui, sans-serif;
+  letter-spacing: -0.02em;
+}
+
+.font-mono {
+  font-family: 'JetBrains Mono', monospace;
+}
+
+/* Card with cyan border tint */
+.pl-card {
+  background: var(--pl-card);
+  border: 1px solid var(--pl-border);
+  border-radius: var(--radius);
+}
+
+/* Audit issue styles */
+.issue-critical {
+  border-left: 3px solid var(--pl-danger);
+}
+
+.issue-warning {
+  border-left: 3px solid var(--pl-amber);
+}
+
+.issue-info {
+  border-left: 3px solid var(--pl-accent);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans;
+    font-family: 'Inter', system-ui, sans-serif;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: 'Space Grotesk', system-ui, sans-serif;
+    letter-spacing: -0.02em;
+  }
+}
